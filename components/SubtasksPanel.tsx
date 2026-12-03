@@ -55,7 +55,7 @@ function AddSubtaskForm(props: {
     setError(null);
 
     const insertPayload = {
-      project_name: name.trim().charAt(0).toUpperCase() + name.trim().slice(1).toLowerCase(),
+      project_name: name.trim(),
       company: props.parentCompany,
       domain: props.parentDomain,
       admin: selectedAdmin,
