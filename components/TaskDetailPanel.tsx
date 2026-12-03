@@ -124,7 +124,7 @@ export default function TaskDetailPanel(props: {
     setSaving(true);
     const colMerge = completedAtPatchForColumnChange(task.column, editColumn);
     const patch: Partial<Task> = {
-      projectName: editTitle.trim().charAt(0).toUpperCase() + editTitle.trim().slice(1).toLowerCase(),
+      projectName: editTitle.trim(),
       company: editCompany,
       domain: editDomain,
       admins: editAdmins,
