@@ -33,7 +33,7 @@ import {
 import { useNowInterval } from "../../../lib/useNowInterval";
 import { useReferenceData } from "../../../lib/useReferenceData";
 import { useTasks } from "../../../lib/useTasks";
-import { useSalons } from "../../../lib/useSalons";
+import { useSalonCalendarRows } from "../../../lib/useSalons";
 import { useCurrentUser } from "../../../lib/useCurrentUser";
 import { useWorkspace } from "../../../lib/useWorkspace";
 import { useActiveBoard } from "../../../lib/activeBoardContext";
@@ -150,7 +150,7 @@ export default function V2DashboardHomePage() {
   }, [pathname, isLightUi]);
 
   const { tasks, setTasks, optimisticUpdate, loadTasks, ensureArchivedLoaded } = useTasks();
-  const { salons: salonRows } = useSalons();
+  const { salonRows } = useSalonCalendarRows();
   const salonEvents = useMemo(
     () =>
       salonRows.map((s) => ({

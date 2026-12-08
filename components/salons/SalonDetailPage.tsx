@@ -16,7 +16,7 @@ import { TuesdayLoader } from "@/components/brand";
 import AssigneesPicker from "../AssigneesPicker";
 import { useConfirm } from "../ui/ConfirmDialog";
 import SalonLogo from "./SalonLogo";
-import { useSalonDetail, useSalons } from "../../lib/useSalons";
+import { useSalonDetail } from "../../lib/useSalons";
 import { checklistProgress } from "../../lib/salonData";
 import { useReferenceData } from "../../lib/referenceDataContext";
 import {
@@ -46,7 +46,6 @@ function formatMoney(n: number) {
 export default function SalonDetailPage({ salonId }: { salonId: string }) {
   const router = useRouter();
   const confirm = useConfirm();
-  const { removeSalon, duplicateSalon } = useSalons();
   const {
     salon,
     checklist,
@@ -56,6 +55,8 @@ export default function SalonDetailPage({ salonId }: { salonId: string }) {
     creatorName,
     loading,
     patchSalon,
+    removeSalon,
+    duplicateSalon,
     patchChecklist,
     createChecklist,
     removeChecklist,
@@ -129,7 +130,7 @@ export default function SalonDetailPage({ salonId }: { salonId: string }) {
     if (!start) return;
     const end = window.prompt("Date fin (YYYY-MM-DD)", salon.endDate);
     if (!end) return;
-    const created = await duplicateSalon(salon, { name, startDate: start, endDate: end });
+    const created = await duplicateSalon({ name, startDate: start, endDate: end });
     if (created) router.push(`/v3/salons/${created.id}`);
   };
 
@@ -145,7 +146,7 @@ export default function SalonDetailPage({ salonId }: { salonId: string }) {
       variant: "destructive",
     });
     if (!ok) return;
-    const done = await removeSalon(salon.id);
+    const done = await removeSalon();
     if (done) router.push("/v3/salons");
   };
 
