@@ -1,4 +1,8 @@
-/** Sélection Supabase des tâches avec le nom du salon (jointures `events` + `salons`). */
+/**
+ * Sélection tâches board / listes.
+ * Jointures `events` + `salons` limitées aux champs UI + filtre salons passés
+ * (name / end_date / status) — pas de select * sur les tables liées.
+ */
 export const TASK_SELECT_WITH_EVENT = `
   id,
   project_name,
