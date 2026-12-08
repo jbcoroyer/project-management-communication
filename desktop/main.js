@@ -6,6 +6,7 @@ const {
   nativeTheme,
   dialog,
   ipcMain,
+  session,
 } = require("electron");
 const path = require("path");
 const fs = require("fs");
@@ -27,6 +28,12 @@ const APP_URL = (
 
 const APP_ORIGIN = new URL(APP_URL).origin;
 
+/**
+ * Session = defaultSession (déjà persistante sous userData).
+ * Ne pas basculer vers un autre `partition:` : cela casserait les cookies
+ * / auth déjà stockés pour les installs existantes.
+ */
+
 /** Hosts d’auth / OAuth à garder dans la fenêtre (pas le navigateur système). */
 const TRUSTED_HOST_SUFFIXES = [
   "vercel.app",
@@ -40,6 +47,7 @@ const TRUSTED_HOST_SUFFIXES = [
 ];
 
 const WINDOW_STATE_FILE = "window-state.json";
+const LAST_URL_FILE = "last-app-url.json";
 
 /** @type {BrowserWindow | null} */
 let mainWindow = null;
@@ -54,6 +62,10 @@ function iconPath() {
 
 function windowStatePath() {
   return path.join(app.getPath("userData"), WINDOW_STATE_FILE);
+}
+
+function lastUrlPath() {
+  return path.join(app.getPath("userData"), LAST_URL_FILE);
 }
 
 function loadWindowState() {
@@ -91,6 +103,40 @@ function saveWindowState(win) {
   }
 }
 
+/**
+ * Dernière URL in-app (même origine) pour éviter la chaîne redirect root → app.
+ * @returns {string | null}
+ */
+function loadLastAppUrl() {
+  try {
+    const raw = fs.readFileSync(lastUrlPath(), "utf8");
+    const data = JSON.parse(raw);
+    if (typeof data.url !== "string" || !data.url) return null;
+    const parsed = new URL(data.url);
+    if (parsed.origin !== APP_ORIGIN) return null;
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    // Évite de restaurer des pages d’erreur / auth intermédiaires trop fragiles
+    const pathLower = parsed.pathname.toLowerCase();
+    if (pathLower.includes("/auth/callback") || pathLower.includes("/api/")) {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function saveLastAppUrl(urlString) {
+  try {
+    const parsed = new URL(urlString);
+    if (parsed.origin !== APP_ORIGIN) return;
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return;
+    fs.writeFileSync(lastUrlPath(), JSON.stringify({ url: parsed.toString() }));
+  } catch {
+    /* ignore */
+  }
+}
+
 function isTrustedHost(hostname) {
   const host = hostname.toLowerCase();
   try {
@@ -115,8 +161,20 @@ function shouldOpenExternally(urlString) {
   return !isTrustedHost(parsed.hostname);
 }
 
+function splashPageUrl() {
+  return `file://${path.join(__dirname, "splash.html").replace(/\\/g, "/")}`;
+}
+
 function offlinePageUrl() {
-  return `file://${path.join(__dirname, "offline.html").replace(/\\/g, "/")}`;
+  const base = `file://${path.join(__dirname, "offline.html").replace(/\\/g, "/")}`;
+  return `${base}?app=${encodeURIComponent(APP_URL)}`;
+}
+
+function isLocalShellUrl(urlString) {
+  if (!urlString || !urlString.startsWith("file:")) return false;
+  return (
+    urlString.includes("splash.html") || urlString.includes("offline.html")
+  );
 }
 
 function windowBackgroundColor() {
@@ -137,6 +195,35 @@ function windowControlsScript() {
   } catch {
     return "";
   }
+}
+
+function desktopWebPreferences() {
+  return {
+    preload: path.join(__dirname, "preload.js"),
+    contextIsolation: true,
+    nodeIntegration: false,
+    sandbox: true,
+    spellcheck: true,
+    // Pas de throttling pendant le boot (réactivé après did-finish-load app)
+    backgroundThrottling: false,
+  };
+}
+
+/**
+ * Conserve le cache HTTP disque de la session par défaut (pas de clearCache au boot).
+ * Les assets Next/CDN restent chauds entre lancements.
+ */
+function configurePersistentSession() {
+  const ses = session.defaultSession;
+  try {
+    // Indice Chromium : taille max cache (~256 Mo). No-op si non supporté.
+    if (typeof ses.setCacheMaxSize === "function") {
+      ses.setCacheMaxSize(256 * 1024 * 1024);
+    }
+  } catch {
+    /* ignore */
+  }
+  return ses;
 }
 
 function registerWindowControlIpc() {
@@ -181,6 +268,10 @@ function wireWindowMaximizeEvents(win) {
 
 async function applyDesktopChrome(win) {
   if (!win || win.isDestroyed()) return;
+  // Pas de chrome custom sur splash / offline locaux
+  const url = win.webContents.getURL();
+  if (isLocalShellUrl(url)) return;
+
   if (!win.__tuesdayChromeCss) {
     const css = chromeCss();
     if (css) {
@@ -209,6 +300,32 @@ async function applyDesktopChrome(win) {
   }
 }
 
+/**
+ * URL de démarrage : dernière page in-app si valide, sinon racine APP_URL.
+ */
+function resolveStartupUrl() {
+  return loadLastAppUrl() || APP_URL;
+}
+
+/**
+ * Soft reload : réutilise le cache HTTP + état SPA quand on est déjà sur l’app.
+ * Sur splash/offline → recharge APP_URL.
+ */
+function softReloadMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const current = mainWindow.webContents.getURL();
+  if (isLocalShellUrl(current) || !current) {
+    void mainWindow.loadURL(resolveStartupUrl());
+    return;
+  }
+  mainWindow.webContents.reload();
+}
+
+function hardReloadMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  void mainWindow.loadURL(APP_URL);
+}
+
 function createWindow() {
   const state = loadWindowState();
   const win = new BrowserWindow({
@@ -225,20 +342,31 @@ function createWindow() {
     autoHideMenuBar: true,
     // Barre de titre masquée : contrôles custom injectés (style Tuesday)
     titleBarStyle: "hidden",
-    webPreferences: {
-      preload: path.join(__dirname, "preload.js"),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      spellcheck: true,
-    },
+    webPreferences: desktopWebPreferences(),
   });
 
   if (state.isMaximized) win.maximize();
 
-  win.once("ready-to-show", () => {
+  /** @type {'splash' | 'app' | 'offline'} */
+  win.__tuesdayBootPhase = "splash";
+  let shown = false;
+  const showOnce = () => {
+    if (shown || win.isDestroyed()) return;
+    shown = true;
     win.show();
-  });
+  };
+
+  // Affiche dès le splash local (pas d’attente réseau remote)
+  win.once("ready-to-show", showOnce);
+  // Filet de sécurité si ready-to-show ne part pas
+  setTimeout(showOnce, 1200);
+  // Si le splash bloque, enchaîne quand même vers l’app
+  setTimeout(() => {
+    if (win.isDestroyed()) return;
+    if (win.__tuesdayBootPhase !== "splash") return;
+    win.__tuesdayBootPhase = "app";
+    void win.loadURL(resolveStartupUrl());
+  }, 2500);
 
   const persist = () => saveWindowState(win);
   win.on("resize", persist);
@@ -258,12 +386,7 @@ function createWindow() {
         titleBarStyle: "hidden",
         backgroundColor: windowBackgroundColor(),
         icon: iconPath(),
-        webPreferences: {
-          preload: path.join(__dirname, "preload.js"),
-          contextIsolation: true,
-          nodeIntegration: false,
-          sandbox: true,
-        },
+        webPreferences: desktopWebPreferences(),
       },
     };
   });
@@ -275,7 +398,41 @@ function createWindow() {
     }
   });
 
+  win.webContents.on("did-navigate", (_event, url) => {
+    if (url && url.startsWith(APP_ORIGIN)) {
+      win.__tuesdayBootPhase = "app";
+      saveLastAppUrl(url);
+    }
+  });
+
+  win.webContents.on("did-navigate-in-page", (_event, url) => {
+    if (url && url.startsWith(APP_ORIGIN)) {
+      saveLastAppUrl(url);
+    }
+  });
+
   win.webContents.on("did-finish-load", () => {
+    const url = win.webContents.getURL();
+
+    if (win.__tuesdayBootPhase === "splash" && url.includes("splash.html")) {
+      // Splash affiché → enchaîne sur l’app (cache session pour assets)
+      win.__tuesdayBootPhase = "app";
+      void win.loadURL(resolveStartupUrl());
+      return;
+    }
+
+    if (url && url.includes("offline.html")) {
+      win.__tuesdayBootPhase = "offline";
+    } else if (url && url.startsWith(APP_ORIGIN)) {
+      win.__tuesdayBootPhase = "app";
+      // Réactive le throttling fond une fois l’app peinte
+      try {
+        win.webContents.setBackgroundThrottling(true);
+      } catch {
+        /* ignore */
+      }
+    }
+
     void applyDesktopChrome(win);
     // Ré-émet l’état MAJ après chaque navigation (SPA / reload)
     pushStatusToWindow(win);
@@ -286,10 +443,12 @@ function createWindow() {
     // -3 = aborted (souvent une navigation suivante)
     if (errorCode === -3) return;
     if (validatedURL && validatedURL.startsWith("file:")) return;
+    win.__tuesdayBootPhase = "offline";
     win.loadURL(offlinePageUrl());
   });
 
-  win.loadURL(APP_URL);
+  // Cold start : splash local immédiat, puis APP_URL (ou dernière URL)
+  win.loadURL(splashPageUrl());
   mainWindow = win;
   return win;
 }
@@ -302,11 +461,12 @@ function buildMenu() {
         {
           label: "Recharger",
           accelerator: "CmdOrCtrl+R",
-          click: () => {
-            if (mainWindow && !mainWindow.isDestroyed()) {
-              mainWindow.loadURL(APP_URL);
-            }
-          },
+          click: () => softReloadMainWindow(),
+        },
+        {
+          label: "Recharger depuis le serveur",
+          accelerator: "CmdOrCtrl+Shift+R",
+          click: () => hardReloadMainWindow(),
         },
         {
           label: "Ouvrir dans le navigateur",
@@ -380,6 +540,7 @@ if (!gotLock) {
 
   app.whenReady().then(() => {
     app.setAppUserModelId("fr.idena.tuesday");
+    configurePersistentSession();
     registerWindowControlIpc();
     registerStartupIpc();
     buildMenu();

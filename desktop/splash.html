@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tuesday</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f7f4ef;
+        --fg: #1a1a1a;
+        --muted: #5c564e;
+        --accent: #c15e39;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #141310;
+          --fg: #f3efe8;
+          --muted: #a39a8f;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        font-family: "Segoe UI", system-ui, sans-serif;
+        background:
+          radial-gradient(ellipse at 20% 0%, rgba(193, 94, 57, 0.18), transparent 50%),
+          radial-gradient(ellipse at 80% 100%, rgba(193, 94, 57, 0.1), transparent 45%),
+          var(--bg);
+        color: var(--fg);
+        padding: 2rem;
+        -webkit-app-region: drag;
+        user-select: none;
+      }
+      main {
+        max-width: 22rem;
+        text-align: center;
+      }
+      .mark {
+        width: 72px;
+        height: 72px;
+        margin: 0 auto 1.5rem;
+        border-radius: 16px;
+        background: var(--accent);
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: 1fr 1fr;
+        gap: 5px;
+        padding: 12px;
+      }
+      .mark span {
+        border-radius: 6px;
+        background: #fff;
+      }
+      .mark span:nth-child(4) {
+        grid-column: 2;
+        background: #111;
+      }
+      h1 {
+        font-size: 1.5rem;
+        font-weight: 650;
+        margin: 0 0 0.5rem;
+        letter-spacing: -0.02em;
+      }
+      p {
+        margin: 0;
+        color: var(--muted);
+        line-height: 1.5;
+        font-size: 0.95rem;
+      }
+      .pulse {
+        margin-top: 1.75rem;
+        width: 2.5rem;
+        height: 2.5rem;
+        margin-left: auto;
+        margin-right: auto;
+        border-radius: 999px;
+        border: 2px solid rgba(193, 94, 57, 0.25);
+        border-top-color: var(--accent);
+        animation: spin 0.8s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="mark" aria-hidden="true">
+        <span></span><span></span><span></span><span></span>
+      </div>
+      <h1>Tuesday</h1>
+      <p>Ouverture de votre espace…</p>
+      <div class="pulse" aria-hidden="true"></div>
+    </main>
+  </body>
+</html>
