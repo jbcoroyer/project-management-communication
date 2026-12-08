@@ -17,9 +17,15 @@ import { mapTaskRow } from "./taskMappers";
 import { TASK_SELECT_WITH_EVENT } from "./taskQueries";
 import { selectTasksReadyToAutoArchive } from "./autoArchive";
 import { filterOutPastSalonTasks, selectPastSalonTasksToArchive } from "./pastSalonBoard";
+import {
+  applyBoardScopeToQuery,
+  taskMatchesBoardScope,
+  type BoardScopeOpts,
+} from "./taskBoardScope";
 import type { Task } from "./types";
 import { useWorkspace } from "./workspaceContext";
 import { useActiveBoard } from "./activeBoardContext";
+import { useBoardsOptional } from "./boardsContext";
 
 type TasksContextValue = {
   tasks: Task[];
@@ -39,10 +45,24 @@ type TasksContextValue = {
 
 const TasksContext = createContext<TasksContextValue | null>(null);
 
+function mergeRealtimeTask(mapped: Task, prevTask: Task | undefined): Task {
+  return {
+    ...mapped,
+    // Realtime n’embarque pas les joins events/salons — conserver les libellés/dates connus.
+    eventName: mapped.eventName ?? prevTask?.eventName ?? null,
+    eventEndDate: mapped.eventEndDate ?? prevTask?.eventEndDate ?? null,
+    salonName: mapped.salonName ?? prevTask?.salonName ?? null,
+    salonEndDate: mapped.salonEndDate ?? prevTask?.salonEndDate ?? null,
+    salonStatus: mapped.salonStatus ?? prevTask?.salonStatus ?? null,
+  };
+}
+
 export function TasksProvider({ children }: { children: ReactNode }) {
   const { user } = useCurrentUser();
   const { workspaceId, loading: workspaceLoading } = useWorkspace();
   const { board: activeBoard, boardId: activeBoardId, isBoardScoped } = useActiveBoard();
+  const boards = useBoardsOptional();
+  const boardsLoading = boards?.loading ?? false;
   const supabase = useMemo(() => getSupabaseBrowser(), []);
   const [tasks, setTasks] = useState<Task[]>([]);
   /** true jusqu’au premier cycle de chargement (splash + états vides). */
@@ -51,6 +71,19 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const archivedLoadingRef = useRef(false);
   const mutationSeq = useRef(0);
   const tasksRef = useRef<Task[]>([]);
+
+  const boardScope = useMemo<BoardScopeOpts>(
+    () => ({
+      isBoardScoped,
+      activeBoardId,
+      includeLegacyNull: Boolean(activeBoard?.isDefault),
+    }),
+    [activeBoard?.isDefault, activeBoardId, isBoardScoped],
+  );
+  const boardScopeRef = useRef(boardScope);
+  useEffect(() => {
+    boardScopeRef.current = boardScope;
+  }, [boardScope]);
 
   useEffect(() => {
     tasksRef.current = tasks;
@@ -65,11 +98,15 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     }
     try {
       // Actives seulement — les archivées via ensureArchivedLoaded.
-      const { data, error } = await supabase
-        .from("tasks")
-        .select(TASK_SELECT_WITH_EVENT)
-        .eq("organization_id", workspaceId)
-        .eq("is_archived", false)
+      const scoped = applyBoardScopeToQuery(
+        supabase
+          .from("tasks")
+          .select(TASK_SELECT_WITH_EVENT)
+          .eq("organization_id", workspaceId)
+          .eq("is_archived", false),
+        boardScope,
+      );
+      const { data, error } = await scoped
         .order("created_at", { ascending: true })
         .limit(1000);
       if (error) throw error;
@@ -82,17 +119,21 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, [archivedLoaded, supabase, user, workspaceId]);
+  }, [archivedLoaded, boardScope, supabase, user, workspaceId]);
 
   const ensureArchivedLoaded = useCallback(async () => {
     if (!user || !workspaceId || archivedLoaded || archivedLoadingRef.current) return;
     archivedLoadingRef.current = true;
     try {
-      const { data, error } = await supabase
-        .from("tasks")
-        .select(TASK_SELECT_WITH_EVENT)
-        .eq("organization_id", workspaceId)
-        .eq("is_archived", true)
+      const scoped = applyBoardScopeToQuery(
+        supabase
+          .from("tasks")
+          .select(TASK_SELECT_WITH_EVENT)
+          .eq("organization_id", workspaceId)
+          .eq("is_archived", true),
+        boardScope,
+      );
+      const { data, error } = await scoped
         .order("created_at", { ascending: false })
         .limit(500);
       if (error) throw error;
@@ -109,10 +150,10 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     } finally {
       archivedLoadingRef.current = false;
     }
-  }, [archivedLoaded, supabase, user, workspaceId]);
+  }, [archivedLoaded, boardScope, supabase, user, workspaceId]);
 
   useEffect(() => {
-    if (!user || workspaceLoading) {
+    if (!user || workspaceLoading || boardsLoading) {
       if (!user) {
         setTasks([]);
         setLoading(false);
@@ -132,7 +173,15 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       setTasks([]);
       setLoading(false);
     });
-  }, [user, workspaceId, workspaceLoading]); // eslint-disable-line react-hooks/exhaustive-deps -- reload on auth/workspace
+  }, [
+    user,
+    workspaceId,
+    workspaceLoading,
+    boardsLoading,
+    boardScope.isBoardScoped,
+    boardScope.activeBoardId,
+    boardScope.includeLegacyNull,
+  ]); // eslint-disable-line react-hooks/exhaustive-deps -- reload on auth/workspace/board scope
 
   useEffect(() => {
     if (!user || !workspaceId) return;
@@ -156,6 +205,11 @@ export function TasksProvider({ children }: { children: ReactNode }) {
           }
           if (!payload.new) return;
           const mapped = mapTaskRow(payload.new);
+          const scope = boardScopeRef.current;
+          if (!taskMatchesBoardScope(mapped, scope)) {
+            setTasks((prev) => prev.filter((task) => task.id !== mapped.id));
+            return;
+          }
           // Ignorer les nouvelles archivées tant qu’on n’a pas ouvert Archives.
           if (mapped.isArchived && !archivedLoaded) {
             setTasks((prev) => prev.filter((task) => task.id !== mapped.id));
@@ -164,10 +218,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
           setTasks((prev) => {
             const idx = prev.findIndex((task) => task.id === mapped.id);
             const prevTask = idx >= 0 ? prev[idx] : undefined;
-            const merged: Task = {
-              ...mapped,
-              eventName: mapped.eventName ?? prevTask?.eventName ?? null,
-            };
+            const merged = mergeRealtimeTask(mapped, prevTask);
             if (idx === -1) return [...prev, merged];
             const next = [...prev];
             next[idx] = merged;
@@ -222,18 +273,11 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   }, [user, loading, tasks, optimisticUpdate]);
 
   const visibleTasks = useMemo(() => {
-    let list = tasks;
-    if (isBoardScoped && activeBoardId) {
-      list = list.filter((t) => {
-        if (t.boardId === activeBoardId) return true;
-        // Legacy sans board_id : visible uniquement sur le board par défaut
-        if (!t.boardId) return Boolean(activeBoard?.isDefault);
-        return false;
-      });
-    }
+    // Filet UI : legacy / board (défense en profondeur si cache realtime)
+    const list = tasks.filter((t) => taskMatchesBoardScope(t, boardScope));
     // Salons / events passés : hors board actif (archives via effet + cron).
     return filterOutPastSalonTasks(list);
-  }, [activeBoard?.isDefault, activeBoardId, isBoardScoped, tasks]);
+  }, [boardScope, tasks]);
 
   const value = useMemo(
     () => ({
