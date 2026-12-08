@@ -104,8 +104,11 @@
     </main>
     <script>
       document.getElementById("retry").addEventListener("click", () => {
-        location.href =
+        const params = new URLSearchParams(location.search);
+        const app =
+          params.get("app") ||
           "https://project-management-communication.vercel.app";
+        location.href = app;
       });
     </script>
   </body>
