@@ -215,6 +215,36 @@ export async function fetchSalons(supabase: SupabaseClient, organizationId: stri
   return ((data ?? []) as SalonRow[]).map(mapSalon);
 }
 
+/** Lignes calendrier uniquement — pas de checklist / budget / select *. */
+export type SalonCalendarRow = {
+  id: string;
+  name: string;
+  location: string;
+  startDate: string;
+  endDate: string;
+};
+
+export async function fetchSalonCalendarRows(
+  supabase: SupabaseClient,
+  organizationId: string,
+): Promise<SalonCalendarRow[]> {
+  const { data, error } = await supabase
+    .from("salons")
+    .select("id, name, location, start_date, end_date")
+    .eq("organization_id", organizationId)
+    .order("start_date", { ascending: true });
+  if (error) throw error;
+  return ((data ?? []) as Pick<SalonRow, "id" | "name" | "location" | "start_date" | "end_date">[]).map(
+    (row) => ({
+      id: row.id,
+      name: row.name,
+      location: row.location ?? "",
+      startDate: row.start_date,
+      endDate: row.end_date,
+    }),
+  );
+}
+
 export async function fetchSalonById(
   supabase: SupabaseClient,
   organizationId: string,

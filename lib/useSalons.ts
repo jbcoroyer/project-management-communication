@@ -27,18 +27,53 @@ import {
   fetchChecklist,
   fetchContacts,
   fetchDocuments,
+  fetchSalonById,
+  fetchSalonCalendarRows,
   fetchSalons,
   resolveSalonCreatorName,
   updateBudgetLine,
   updateChecklistItem,
   updateSalon,
   type CreateSalonInput,
+  type SalonCalendarRow,
 } from "./salonData";
 import {
   mirrorChecklistDeleteOntoTasks,
   mirrorChecklistItemOntoTasks,
 } from "./salonBoardMirror";
 import { useTasks } from "./tasksContext";
+
+/** Dashboard Communication : pastilles calendrier sans checklist/budget org. */
+export function useSalonCalendarRows() {
+  const supabase = getSupabaseBrowser();
+  const { workspaceId } = useWorkspace();
+  const [rows, setRows] = useState<SalonCalendarRow[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const reload = useCallback(async () => {
+    if (!workspaceId) {
+      setRows([]);
+      setLoading(false);
+      return;
+    }
+    try {
+      const next = await fetchSalonCalendarRows(supabase, workspaceId);
+      setRows(next);
+    } catch (err) {
+      console.error(err);
+      setRows([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [supabase, workspaceId]);
+
+  useEffect(() => {
+    setLoading(true);
+    void reload();
+  }, [reload]);
+
+  return { salonRows: rows, loading, reload };
+}
 
 export function useSalons() {
   const supabase = getSupabaseBrowser();
@@ -214,14 +249,13 @@ export function useSalonDetail(salonId: string | null) {
       return;
     }
     try {
-      const [sList, c, d, k, b] = await Promise.all([
-        fetchSalons(supabase, workspaceId),
+      const [found, c, d, k, b] = await Promise.all([
+        fetchSalonById(supabase, workspaceId, salonId),
         fetchChecklist(supabase, workspaceId, salonId),
         fetchDocuments(supabase, workspaceId, salonId),
         fetchContacts(supabase, workspaceId, salonId),
         fetchBudgetLines(supabase, workspaceId, salonId),
       ]);
-      const found = sList.find((x) => x.id === salonId) ?? null;
       setSalon(found);
       setChecklist(c);
       setDocuments(d);
@@ -379,6 +413,39 @@ export function useSalonDetail(salonId: string | null) {
     [salonId, supabase],
   );
 
+  const removeSalon = useCallback(async () => {
+    if (!salonId) return false;
+    try {
+      await deleteSalon(supabase, salonId);
+      toastSuccess("Salon supprimé");
+      return true;
+    } catch (err) {
+      toastError(err instanceof Error ? err.message : "Suppression impossible");
+      return false;
+    }
+  }, [salonId, supabase]);
+
+  const duplicateSalon = useCallback(
+    async (input: { name: string; startDate: string; endDate: string }) => {
+      if (!workspaceId || !salon) return null;
+      try {
+        const created = await cloneSalon(
+          supabase,
+          workspaceId,
+          user?.id ?? null,
+          salon,
+          input,
+        );
+        toastSuccess("Salon cloné");
+        return created;
+      } catch (err) {
+        toastError(err instanceof Error ? err.message : "Clonage impossible");
+        return null;
+      }
+    },
+    [salon, supabase, user?.id, workspaceId],
+  );
+
   return {
     salon,
     checklist,
@@ -389,6 +456,8 @@ export function useSalonDetail(salonId: string | null) {
     loading,
     reload,
     patchSalon,
+    removeSalon,
+    duplicateSalon,
     patchChecklist,
     createChecklist,
     removeChecklist,
