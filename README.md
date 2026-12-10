@@ -247,7 +247,7 @@ Ouvrez [http://localhost:3000](http://localhost:3000).
 
 #### Digest matinal (e-mail ~08:00 Europe/Paris)
 
-Cron Vercel `0 7 * * *` → `/api/cron/daily-digest` (1×/jour, contrainte Hobby ; ≈ 08:00 Paris en hiver / 09:00 en été). Mail test : **Réglages → Compte → Envoyer un mail test** (`POST /api/account/daily-digest-test`). Variables Vercel (Production) :
+Cron Vercel `0 7 * * *` → `/api/cron/daily-digest` (1×/jour, contrainte Hobby ; ≈ 08:00 Paris en hiver / 09:00 en été). Mail test : **Réglages → Compte → Digest matinal → Envoyer un mail test** (lien direct `/v3/settings?digest=1` ; `POST /api/account/daily-digest-test`). Variables Vercel (Production) :
 
 | Variable | Rôle |
 |---|---|

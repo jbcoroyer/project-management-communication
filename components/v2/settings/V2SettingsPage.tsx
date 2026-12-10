@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   BookOpen,
@@ -10,7 +10,7 @@ import {
   UserCircle2,
   UsersRound,
 } from "lucide-react";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import AdminSettingsPanel from "../../settings/AdminSettingsPanel";
 import WorkspaceMembersPanel from "../../settings/WorkspaceMembersPanel";
 import WorkspaceModulesPanel from "../../settings/WorkspaceModulesPanel";
@@ -33,7 +33,8 @@ const INTENTS: {
   {
     id: "me",
     title: "Compte",
-    blurb: "Profil, digest e-mail, agenda Outlook, application bureau et suppression de compte.",
+    blurb:
+      "Digest matinal, bouton « Envoyer un mail test », profil, Outlook, app bureau et suppression de compte.",
     icon: UserCircle2,
   },
   {
@@ -62,24 +63,63 @@ const INTENTS: {
   },
 ];
 
-function intentFromSearch(outlook: string | null): SettingsIntent | null {
-  if (outlook) return "me";
+const INTENT_IDS = new Set<SettingsIntent>(["me", "look", "team", "space", "lists"]);
+
+function intentFromSearch(
+  outlook: string | null,
+  section: string | null,
+  digest: string | null,
+): SettingsIntent | null {
+  // Outlook OAuth et liens digest ouvrent directement Compte.
+  if (outlook || digest === "1" || digest === "true") return "me";
+  if (section && INTENT_IDS.has(section as SettingsIntent)) {
+    return section as SettingsIntent;
+  }
   return null;
 }
 
 export default function V2SettingsPage() {
   const pathname = usePathname();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const isModernUi = pathname.startsWith("/v2") || pathname.startsWith("/v3");
   const outlookParam = searchParams.get("outlook");
+  const sectionParam = searchParams.get("section");
+  const digestParam = searchParams.get("digest");
 
-  const [intent, setIntent] = useState<SettingsIntent | null>(() =>
-    intentFromSearch(outlookParam),
+  const [intent, setIntentState] = useState<SettingsIntent | null>(() =>
+    intentFromSearch(outlookParam, sectionParam, digestParam),
+  );
+
+  const setIntent = useCallback(
+    (next: SettingsIntent | null) => {
+      setIntentState(next);
+      const params = new URLSearchParams(searchParams.toString());
+      if (next) params.set("section", next);
+      else params.delete("section");
+      // `digest=1` n’est utile qu’à l’arrivée ; on le retire après ouverture Compte.
+      if (next === "me") params.delete("digest");
+      const qs = params.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [pathname, router, searchParams],
   );
 
   useEffect(() => {
-    if (outlookParam) setIntent("me");
-  }, [outlookParam]);
+    setIntentState(intentFromSearch(outlookParam, sectionParam, digestParam));
+  }, [outlookParam, sectionParam, digestParam]);
+
+  useEffect(() => {
+    if (intent !== "me") return;
+    if (digestParam !== "1" && digestParam !== "true") return;
+    const t = window.setTimeout(() => {
+      document.getElementById("daily-digest")?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    }, 80);
+    return () => window.clearTimeout(t);
+  }, [intent, digestParam]);
 
   const active = useMemo(
     () => INTENTS.find((i) => i.id === intent) ?? null,
