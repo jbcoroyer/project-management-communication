@@ -18,6 +18,7 @@ import WorkspaceServicesPanel from "../../settings/WorkspaceServicesPanel";
 import OrgLabelsPanel from "../../settings/OrgLabelsPanel";
 import DeleteAccountPanel from "../../settings/DeleteAccountPanel";
 import DesktopStartupPanel from "../../settings/DesktopStartupPanel";
+import DailyDigestPanel from "../../settings/DailyDigestPanel";
 import UiThemePanel from "../../settings/UiThemePanel";
 import V2PageHeader from "../V2PageHeader";
 
@@ -32,7 +33,7 @@ const INTENTS: {
   {
     id: "me",
     title: "Compte",
-    blurb: "Profil, agenda Outlook, application bureau et suppression de compte.",
+    blurb: "Profil, digest e-mail, agenda Outlook, application bureau et suppression de compte.",
     icon: UserCircle2,
   },
   {
@@ -180,6 +181,7 @@ export default function V2SettingsPage() {
 
           {intent === "me" && (
             <div className="space-y-5">
+              <DailyDigestPanel />
               <DesktopStartupPanel />
               <AdminSettingsPanel hideChrome sections={["profile", "outlook"]} />
               <DeleteAccountPanel />
