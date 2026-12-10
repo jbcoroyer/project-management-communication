@@ -5,7 +5,7 @@ import {
   civilDateInTimeZone,
   DAILY_DIGEST_TIMEZONE,
   digestHasItems,
-  isDailyDigestSendHour,
+  type UserDigest,
 } from "../dailyDigest";
 import { getServerPublicAppOrigin } from "./publicAppOrigin";
 import { sendTransactionalEmail } from "./sendEmail";
@@ -28,13 +28,21 @@ type ProfileRow = {
 export type DailyDigestResult = {
   timezone: string;
   today: string;
-  skippedHour: boolean;
   usersConsidered: number;
   emailsSent: number;
   emailsSkippedEmpty: number;
   emailsSkippedNoAddress: number;
   emailsFailed: number;
   errors: string[];
+};
+
+export type SingleDigestSendResult = {
+  today: string;
+  email: string;
+  empty: boolean;
+  sent: boolean;
+  reason?: string;
+  detail?: string;
 };
 
 async function listAuthUsersById(
@@ -64,16 +72,153 @@ function memberName(row: ProfileRow): string | null {
   return tm.display_name ?? null;
 }
 
+async function loadOpenTasks(
+  admin: SupabaseClient,
+): Promise<{ row: Record<string, unknown>; task: Task }[]> {
+  const { data: taskRows, error: tasksErr } = await admin
+    .from("tasks")
+    .select(TASK_SELECT_WITH_EVENT)
+    .eq("is_archived", false)
+    .is("parent_task_id", null)
+    .neq("column_id", "Terminé")
+    .limit(5000);
+
+  if (tasksErr) throw tasksErr;
+
+  return (taskRows ?? []).map((row) => ({
+    row: row as Record<string, unknown>,
+    task: mapTaskRow(row),
+  }));
+}
+
+export function tasksForIdentity(
+  allTasks: { row: Record<string, unknown>; task: Task }[],
+  identity: { teamMemberName: string | null; displayName: string | null; email: string },
+): Task[] {
+  return allTasks
+    .filter(({ row }) => taskRowConcernsUser(row, identity))
+    .map(({ task }) => task);
+}
+
+/**
+ * Construit le digest d’un utilisateur (même logique que le cron).
+ */
+export async function buildDigestForUser(
+  admin: SupabaseClient,
+  params: {
+    userId: string;
+    email: string;
+    displayName?: string | null;
+    teamMemberName?: string | null;
+    now?: Date;
+  },
+): Promise<{ today: string; digest: UserDigest; displayName: string | null }> {
+  const now = params.now ?? new Date();
+  const today = civilDateInTimeZone(now, DAILY_DIGEST_TIMEZONE);
+
+  let teamMemberName = params.teamMemberName ?? null;
+  let displayName = params.displayName ?? null;
+
+  if (teamMemberName == null || displayName == null) {
+    const { data: profile } = await admin
+      .from("profiles")
+      .select("display_name, team_members(display_name)")
+      .eq("id", params.userId)
+      .maybeSingle();
+    const row = profile as ProfileRow | null;
+    if (row) {
+      displayName = displayName ?? row.display_name;
+      teamMemberName = teamMemberName ?? memberName(row);
+    }
+  }
+
+  const allTasks = await loadOpenTasks(admin);
+  const mine = tasksForIdentity(allTasks, {
+    teamMemberName,
+    displayName,
+    email: params.email,
+  });
+
+  return {
+    today,
+    digest: buildUserDigest(mine, today),
+    displayName: teamMemberName || displayName,
+  };
+}
+
+/**
+ * Envoie immédiatement le digest à l’utilisateur (mail test inclus).
+ * `allowEmpty` : envoie même sans tâches (sections vides + message clair).
+ */
+export async function sendDigestToUser(
+  admin: SupabaseClient,
+  params: {
+    userId: string;
+    email: string;
+    displayName?: string | null;
+    teamMemberName?: string | null;
+    now?: Date;
+    allowEmpty?: boolean;
+    subjectPrefix?: string;
+    includeEmptySections?: boolean;
+    appUrl?: string;
+  },
+): Promise<SingleDigestSendResult> {
+  const built = await buildDigestForUser(admin, params);
+  const empty = !digestHasItems(built.digest);
+
+  if (empty && !params.allowEmpty) {
+    return {
+      today: built.today,
+      email: params.email,
+      empty: true,
+      sent: false,
+      reason: "empty",
+    };
+  }
+
+  const appUrl = params.appUrl || getServerPublicAppOrigin() || undefined;
+  const mail = buildDigestEmail({
+    displayName: built.displayName,
+    digest: built.digest,
+    today: built.today,
+    appUrl,
+    includeEmptySections: params.includeEmptySections ?? params.allowEmpty,
+    subjectPrefix: params.subjectPrefix,
+  });
+
+  const sent = await sendTransactionalEmail({
+    to: params.email,
+    subject: mail.subject,
+    text: mail.text,
+    html: mail.html,
+  });
+
+  if (sent.sent) {
+    return { today: built.today, email: params.email, empty, sent: true };
+  }
+
+  return {
+    today: built.today,
+    email: params.email,
+    empty,
+    sent: false,
+    reason: sent.reason,
+    detail: sent.detail,
+  };
+}
+
 /**
  * Digest matinal : une e-mail par utilisateur opt-in, tâches assignées (CSV multi-admins).
  * Scope produit Communication + Salons = tâches board existantes (salon_id / event_id inclus).
+ *
+ * Planifié 1×/jour (Hobby Vercel) à 07:00 UTC ≈ 08:00 Europe/Paris en hiver (CET),
+ * ≈ 09:00 en été (CEST). Pas de gate horaire (sinon l’été ne partirait jamais).
  */
 export async function runDailyDigest(
   admin: SupabaseClient,
   options?: {
     now?: Date;
-    /** Ignore le gate 08:00 Paris (tests manuels / force=1). */
-    force?: boolean;
     appUrl?: string;
   },
 ): Promise<DailyDigestResult> {
@@ -84,7 +229,6 @@ export async function runDailyDigest(
   const result: DailyDigestResult = {
     timezone: DAILY_DIGEST_TIMEZONE,
     today,
-    skippedHour: false,
     usersConsidered: 0,
     emailsSent: 0,
     emailsSkippedEmpty: 0,
@@ -92,11 +236,6 @@ export async function runDailyDigest(
     emailsFailed: 0,
     errors,
   };
-
-  if (!options?.force && !isDailyDigestSendHour(now)) {
-    result.skippedHour = true;
-    return result;
-  }
 
   const { data: profileRows, error: profilesErr } = await admin
     .from("profiles")
@@ -112,27 +251,7 @@ export async function runDailyDigest(
   if (profiles.length === 0) return result;
 
   const authUsers = await listAuthUsersById(admin);
-
-  const { data: taskRows, error: tasksErr } = await admin
-    .from("tasks")
-    .select(TASK_SELECT_WITH_EVENT)
-    .eq("is_archived", false)
-    .is("parent_task_id", null)
-    .neq("column_id", "Terminé")
-    .limit(5000);
-
-  if (tasksErr) {
-    errors.push(tasksErr.message);
-    return result;
-  }
-
-  const allTasks: { row: Record<string, unknown>; task: Task }[] = (taskRows ?? []).map(
-    (row) => ({
-      row: row as Record<string, unknown>,
-      task: mapTaskRow(row),
-    }),
-  );
-
+  const allTasks = await loadOpenTasks(admin);
   const appUrl = options?.appUrl || getServerPublicAppOrigin() || undefined;
 
   for (const profile of profiles) {
@@ -150,10 +269,7 @@ export async function runDailyDigest(
       email,
     };
 
-    const mine = allTasks
-      .filter(({ row }) => taskRowConcernsUser(row, identity))
-      .map(({ task }) => task);
-
+    const mine = tasksForIdentity(allTasks, identity);
     const digest = buildUserDigest(mine, today);
     if (!digestHasItems(digest)) {
       result.emailsSkippedEmpty += 1;

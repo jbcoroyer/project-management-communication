@@ -245,9 +245,9 @@ Ouvrez [http://localhost:3000](http://localhost:3000).
 
 `NEXT_PUBLIC_APP_URL` est dérivé de `VERCEL_URL` au build si non défini.
 
-#### Digest matinal (e-mail 08:00 Europe/Paris)
+#### Digest matinal (e-mail ~08:00 Europe/Paris)
 
-Cron Vercel `0 6,7 * * *` → `/api/cron/daily-digest` (UTC 06:00 et 07:00 ; le handler n’envoie que pendant l’heure 08 Europe/Paris). Variables à définir sur Vercel (Production) :
+Cron Vercel `0 7 * * *` → `/api/cron/daily-digest` (1×/jour, contrainte Hobby ; ≈ 08:00 Paris en hiver / 09:00 en été). Mail test : **Réglages → Compte → Envoyer un mail test** (`POST /api/account/daily-digest-test`). Variables Vercel (Production) :
 
 | Variable | Rôle |
 |---|---|

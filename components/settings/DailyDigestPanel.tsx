@@ -1,18 +1,23 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Loader2, Mail } from "lucide-react";
+import { Loader2, Mail, Send } from "lucide-react";
 import { useCurrentUser } from "../../lib/currentUserContext";
 import { getSupabaseBrowser } from "../../lib/supabaseBrowser";
 
-/** Opt-in digest e-mail matinal (08:00 Europe/Paris). */
+/** Opt-in digest e-mail matinal (≈ 08:00 Europe/Paris) + envoi test. */
 export default function DailyDigestPanel() {
   const { user, loading: userLoading } = useCurrentUser();
   const supabase = useMemo(() => getSupabaseBrowser(), []);
   const [enabled, setEnabled] = useState(true);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [testBusy, setTestBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [testMessage, setTestMessage] = useState<{
+    kind: "ok" | "err";
+    text: string;
+  } | null>(null);
 
   const load = useCallback(async () => {
     if (!user?.id) {
@@ -40,7 +45,7 @@ export default function DailyDigestPanel() {
   }, [load]);
 
   const toggle = async () => {
-    if (!user?.id || busy) return;
+    if (!user?.id || busy || testBusy) return;
     const next = !enabled;
     setBusy(true);
     setError(null);
@@ -54,6 +59,43 @@ export default function DailyDigestPanel() {
       setError(uErr.message);
     }
     setBusy(false);
+  };
+
+  const sendTest = async () => {
+    if (!user?.email || testBusy || busy) return;
+    setTestBusy(true);
+    setTestMessage(null);
+    setError(null);
+    try {
+      const res = await fetch("/api/account/daily-digest-test", { method: "POST" });
+      const body = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        detail?: string;
+        empty?: boolean;
+        email?: string;
+      };
+      if (!res.ok) {
+        setTestMessage({
+          kind: "err",
+          text: body.error || `Échec (${res.status}).`,
+        });
+        return;
+      }
+      const emptyHint = body.empty
+        ? " (aucune tâche — mail « rien à signaler »)."
+        : ".";
+      setTestMessage({
+        kind: "ok",
+        text: `Mail test envoyé à ${body.email ?? user.email}${emptyHint}`,
+      });
+    } catch {
+      setTestMessage({
+        kind: "err",
+        text: "Réseau indisponible — réessayez.",
+      });
+    } finally {
+      setTestBusy(false);
+    }
   };
 
   if (userLoading || loading) {
@@ -79,8 +121,8 @@ export default function DailyDigestPanel() {
           </p>
           <h2 className="mt-1 text-lg font-semibold text-[var(--foreground)]">Digest matinal</h2>
           <p className="mt-1 text-sm text-[color:var(--foreground)]/55">
-            Chaque jour à 08:00 (Europe/Paris) : en retard, en cours, à venir et à faire — uniquement
-            vos tâches.
+            Chaque jour vers 08:00 (Europe/Paris) : en retard, en cours, à venir et à faire —
+            uniquement vos tâches.
             {user.email ? (
               <span className="text-[color:var(--foreground)]/35"> · {user.email}</span>
             ) : null}
@@ -96,12 +138,12 @@ export default function DailyDigestPanel() {
           type="button"
           role="switch"
           aria-checked={enabled}
-          disabled={busy}
+          disabled={busy || testBusy}
           onClick={() => void toggle()}
           className={[
             "relative h-6 w-11 shrink-0 rounded-full transition-colors duration-200",
             enabled ? "bg-[var(--accent)]" : "bg-[var(--line-strong)]",
-            busy ? "opacity-60" : "",
+            busy || testBusy ? "opacity-60" : "",
           ].join(" ")}
         >
           <span
@@ -112,6 +154,38 @@ export default function DailyDigestPanel() {
           />
         </button>
       </label>
+
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <button
+          type="button"
+          onClick={() => void sendTest()}
+          disabled={testBusy || busy || !user.email}
+          className="ui-btn ui-btn-secondary h-9 justify-center gap-2 px-3 text-xs disabled:opacity-60"
+        >
+          {testBusy ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+          ) : (
+            <Send className="h-3.5 w-3.5" aria-hidden />
+          )}
+          {testBusy ? "Envoi…" : "Envoyer un mail test"}
+        </button>
+        <p className="text-[11px] text-[color:var(--foreground)]/40 sm:ml-1">
+          Aperçu immédiat du rendu (même avec aucune tâche).
+        </p>
+      </div>
+
+      {testMessage ? (
+        <p
+          className={
+            testMessage.kind === "ok"
+              ? "text-xs text-emerald-700"
+              : "text-xs text-red-600"
+          }
+          role="status"
+        >
+          {testMessage.text}
+        </p>
+      ) : null}
 
       {error ? <p className="text-xs text-red-600">{error}</p> : null}
     </section>

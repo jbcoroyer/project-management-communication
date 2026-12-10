@@ -166,8 +166,14 @@ function formatDeadlineFr(deadline: string | null): string {
   return `${d}/${m}/${y}`;
 }
 
-function renderSection(title: string, lines: DigestTaskLine[]): string {
-  if (lines.length === 0) return "";
+function renderSection(
+  title: string,
+  lines: DigestTaskLine[],
+  includeEmpty: boolean,
+): string {
+  if (lines.length === 0) {
+    return includeEmpty ? `${title} (0)\n— Aucune\n` : "";
+  }
   const items = lines
     .map((line) => {
       const salon = line.salonTitle ? ` · ${line.salonTitle}` : "";
@@ -177,8 +183,16 @@ function renderSection(title: string, lines: DigestTaskLine[]): string {
   return `${title} (${lines.length})\n${items}\n`;
 }
 
-function renderSectionHtml(title: string, lines: DigestTaskLine[]): string {
-  if (lines.length === 0) return "";
+function renderSectionHtml(
+  title: string,
+  lines: DigestTaskLine[],
+  includeEmpty: boolean,
+): string {
+  if (lines.length === 0) {
+    return includeEmpty
+      ? `<h2 style="font-size:16px;margin:20px 0 8px;">${escapeHtml(title)} (0)</h2><p style="margin:0;color:#666;">— Aucune</p>`
+      : "";
+  }
   const items = lines
     .map((line) => {
       const salon = line.salonTitle
@@ -203,17 +217,28 @@ export function buildDigestEmail(params: {
   digest: UserDigest;
   today: string;
   appUrl?: string;
+  /** Affiche les 4 sections même à 0 (mail test). */
+  includeEmptySections?: boolean;
+  /** Préfixe sujet, ex. `[Test] `. */
+  subjectPrefix?: string;
 }): { subject: string; text: string; html: string } {
   const name = params.displayName?.trim() || "bonjour";
   const [, m, d] = params.today.split("-");
   const dateLabel = m && d ? `${d}/${m}` : params.today;
-  const subject = `Tuesday — votre journée (${dateLabel})`;
+  const empty = !digestHasItems(params.digest);
+  const includeEmpty = params.includeEmptySections === true || empty;
+  const prefix = params.subjectPrefix ?? "";
+  const subject = `${prefix}Tuesday — votre journée (${dateLabel})`;
+
+  const emptyNotice = empty
+    ? "Rien à signaler pour aujourd’hui — aucune tâche en retard, en cours, à venir ou à faire.\n"
+    : "";
 
   const sectionsText = [
-    renderSection("En retard", params.digest.overdue),
-    renderSection("En cours", params.digest.inProgress),
-    renderSection("À venir", params.digest.upcoming),
-    renderSection("À faire", params.digest.todo),
+    renderSection("En retard", params.digest.overdue, includeEmpty),
+    renderSection("En cours", params.digest.inProgress, includeEmpty),
+    renderSection("À venir", params.digest.upcoming, includeEmpty),
+    renderSection("À faire", params.digest.todo, includeEmpty),
   ]
     .filter(Boolean)
     .join("\n");
@@ -223,21 +248,28 @@ export function buildDigestEmail(params: {
     "",
     `Voici le résumé de vos tâches pour aujourd’hui (${params.today}, Europe/Paris).`,
     "",
+    emptyNotice.trimEnd(),
+    emptyNotice ? "" : null,
     sectionsText.trimEnd(),
     "",
     params.appUrl ? `Ouvrir Tuesday : ${params.appUrl}` : "",
     "",
     "Pour couper ce mail : Réglages → Compte → Digest matinal.",
   ]
+    .filter((line): line is string => line != null)
     .filter((line, i, arr) => !(line === "" && arr[i - 1] === ""))
     .join("\n")
     .trimEnd();
 
+  const emptyNoticeHtml = empty
+    ? `<p style="margin:16px 0;padding:12px;background:#f6f6f6;border-radius:8px;"><strong>Rien à signaler</strong> pour aujourd’hui — aucune tâche en retard, en cours, à venir ou à faire.</p>`
+    : "";
+
   const sectionsHtml = [
-    renderSectionHtml("En retard", params.digest.overdue),
-    renderSectionHtml("En cours", params.digest.inProgress),
-    renderSectionHtml("À venir", params.digest.upcoming),
-    renderSectionHtml("À faire", params.digest.todo),
+    renderSectionHtml("En retard", params.digest.overdue, includeEmpty),
+    renderSectionHtml("En cours", params.digest.inProgress, includeEmpty),
+    renderSectionHtml("À venir", params.digest.upcoming, includeEmpty),
+    renderSectionHtml("À faire", params.digest.todo, includeEmpty),
   ].join("");
 
   const appLink = params.appUrl
@@ -247,6 +279,7 @@ export function buildDigestEmail(params: {
   const html = `<!DOCTYPE html><html lang="fr"><body style="font-family:system-ui,sans-serif;color:#111;line-height:1.45;">
 <p>Bonjour ${escapeHtml(name)},</p>
 <p>Voici le résumé de vos tâches pour aujourd’hui (<strong>${escapeHtml(params.today)}</strong>, Europe/Paris).</p>
+${emptyNoticeHtml}
 ${sectionsHtml}
 ${appLink}
 <p style="margin-top:24px;color:#666;font-size:13px;">Pour couper ce mail : Réglages → Compte → Digest matinal.</p>

@@ -7,9 +7,9 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 /**
- * Cron Vercel : digest matinal des tâches (08:00 Europe/Paris).
- * Planifié à 06:00 et 07:00 UTC ; le handler n’envoie que pendant l’heure Paris 08h
- * (sauf `?force=1` avec auth, pour un test manuel).
+ * Cron Vercel : digest matinal des tâches.
+ * Planifié 1×/jour à 07:00 UTC (contrainte Hobby = une exécution/jour) —
+ * ≈ 08:00 Europe/Paris en hiver (CET), ≈ 09:00 en été (CEST).
  *
  * Secrets : CRON_SECRET, SUPABASE_SERVICE_ROLE_KEY, RESEND_API_KEY, RESEND_FROM_EMAIL.
  */
@@ -24,11 +24,10 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Supabase non configuré" }, { status: 500 });
   }
 
-  const force = new URL(request.url).searchParams.get("force") === "1";
   const admin = createClient(url, key, { auth: { persistSession: false } });
 
   try {
-    const result = await runDailyDigest(admin, { force });
+    const result = await runDailyDigest(admin);
     return NextResponse.json({ ok: true, ...result });
   } catch (err) {
     const message = err instanceof Error ? err.message : "daily-digest failed";

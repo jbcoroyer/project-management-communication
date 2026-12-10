@@ -150,4 +150,19 @@ describe("buildUserDigest + email", () => {
     expect(mail.text).toContain("SPACE 2026");
     expect(mail.html).toContain("SPACE 2026");
   });
+
+  it("mail vide : message clair + sections à 0", () => {
+    const digest = buildUserDigest([], "2026-12-10");
+    const mail = buildDigestEmail({
+      displayName: "JB",
+      digest,
+      today: "2026-12-10",
+      includeEmptySections: true,
+      subjectPrefix: "[Test] ",
+    });
+    expect(mail.subject.startsWith("[Test] ")).toBe(true);
+    expect(mail.text).toContain("Rien à signaler");
+    expect(mail.text).toContain("En retard (0)");
+    expect(mail.html).toContain("Rien à signaler");
+  });
 });
