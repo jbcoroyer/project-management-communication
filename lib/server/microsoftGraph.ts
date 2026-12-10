@@ -23,9 +23,10 @@ export const MS_EVENT_CATEGORY_COLOR =
  * Portées demandées. `offline_access` est indispensable pour obtenir un
  * refresh_token et garder la synchro active sans reconnexion.
  * `MailboxSettings.ReadWrite` permet de créer la catégorie colorée.
+ * `Mail.Send` : digest matinal / mail test quand Resend n’est pas configuré.
  */
 const MS_SCOPES =
-  "openid profile email offline_access User.Read Calendars.ReadWrite MailboxSettings.ReadWrite";
+  "openid profile email offline_access User.Read Calendars.ReadWrite MailboxSettings.ReadWrite Mail.Send";
 
 function tenant(): string {
   return process.env.MS_TENANT_ID?.trim() || "common";
@@ -67,7 +68,8 @@ export function buildAuthorizeUrl(redirectUri: string, state: string): string {
     response_mode: "query",
     scope: MS_SCOPES,
     state,
-    prompt: "select_account",
+    // consent : force la demande Mail.Send si la connexion Outlook existait déjà.
+    prompt: "consent",
   });
   return `${authorityBase()}/authorize?${params.toString()}`;
 }
@@ -184,6 +186,24 @@ export async function updateEvent(
 /** Supprime un événement. Ne lève pas d'erreur si déjà supprimé (404). */
 export async function deleteEvent(accessToken: string, eventId: string): Promise<void> {
   await graphFetch(accessToken, `/me/events/${eventId}`, { method: "DELETE" });
+}
+
+/** Envoie un e-mail via la boîte Outlook de l’utilisateur connecté (délégué Mail.Send). */
+export async function sendMailAsUser(
+  accessToken: string,
+  input: { to: string; subject: string; html: string; text: string },
+): Promise<void> {
+  await graphFetch(accessToken, "/me/sendMail", {
+    method: "POST",
+    body: JSON.stringify({
+      message: {
+        subject: input.subject,
+        body: { contentType: "HTML", content: input.html },
+        toRecipients: [{ emailAddress: { address: input.to } }],
+      },
+      saveToSentItems: true,
+    }),
+  });
 }
 
 type OutlookCategory = { id: string; displayName: string; color: string };

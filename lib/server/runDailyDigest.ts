@@ -8,6 +8,7 @@ import {
   type UserDigest,
 } from "../dailyDigest";
 import { getServerPublicAppOrigin } from "./publicAppOrigin";
+import { getValidAccessToken } from "./outlookSync";
 import { sendTransactionalEmail } from "./sendEmail";
 import { taskRowConcernsUser } from "../taskConcernsUser";
 import { mapTaskRow } from "../taskMappers";
@@ -187,11 +188,14 @@ export async function sendDigestToUser(
     subjectPrefix: params.subjectPrefix,
   });
 
+  const outlookAccessToken = await getValidAccessToken(params.userId).catch(() => null);
+
   const sent = await sendTransactionalEmail({
     to: params.email,
     subject: mail.subject,
     text: mail.text,
     html: mail.html,
+    outlookAccessToken,
   });
 
   if (sent.sent) {
@@ -284,11 +288,13 @@ export async function runDailyDigest(
     });
 
     try {
+      const outlookAccessToken = await getValidAccessToken(profile.id).catch(() => null);
       const sent = await sendTransactionalEmail({
         to: email,
         subject: mail.subject,
         text: mail.text,
         html: mail.html,
+        outlookAccessToken,
       });
       if (sent.sent) {
         result.emailsSent += 1;
