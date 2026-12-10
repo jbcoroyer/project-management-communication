@@ -40,10 +40,14 @@ export async function POST() {
     });
 
     if (!result.sent) {
-      const hint =
-        result.reason === "missing_api_key" || result.reason === "missing_from"
-          ? " Vérifiez RESEND_API_KEY et RESEND_FROM_EMAIL sur Vercel."
-          : "";
+      let hint = "";
+      if (result.reason === "missing_api_key" || result.reason === "missing_from") {
+        hint =
+          " Connectez Outlook 365 (Réglages → Compte) ou configurez RESEND_API_KEY / RESEND_FROM_EMAIL.";
+      } else if (result.reason === "missing_outlook") {
+        hint =
+          " Déconnectez puis reconnectez Outlook 365 pour autoriser l’envoi d’e-mails (Mail.Send).";
+      }
       return NextResponse.json(
         {
           error: `Envoi impossible (${result.reason ?? "erreur"}).${hint}`,

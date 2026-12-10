@@ -1,13 +1,13 @@
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
-import { Inter, Inter_Tight, Schibsted_Grotesk } from "next/font/google";
+import { Inter, Inter_Tight } from "next/font/google";
 import "./globals.css";
 import "@/components/brand/tuesday-brand.css";
 import AppProviders from "../components/AppProviders";
 import SonnerToaster from "../components/SonnerToaster";
 import { UI_THEME_BOOTSTRAP_SCRIPT } from "../lib/uiThemes";
 
-/** Atelier (défaut) — next/font uniquement pour le thème de base (stable au build). */
+/** Atelier (défaut) — next/font stable (évite Schibsted via Google loader flaky au build). */
 const atelierSans = Inter({
   variable: "--font-atelier-sans",
   subsets: ["latin"],
@@ -15,7 +15,7 @@ const atelierSans = Inter({
   display: "swap",
 });
 
-const atelierDisplay = Schibsted_Grotesk({
+const atelierDisplay = Inter_Tight({
   variable: "--font-atelier-display",
   subsets: ["latin"],
   weight: ["600", "700"],

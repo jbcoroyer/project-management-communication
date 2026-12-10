@@ -69,7 +69,7 @@ export async function deleteOutlookConnection(userId: string): Promise<void> {
  * persistant le jeton si nécessaire. Renvoie null si l'utilisateur n'a pas
  * connecté Outlook.
  */
-async function getValidAccessToken(userId: string): Promise<string | null> {
+export async function getValidAccessToken(userId: string): Promise<string | null> {
   const conn = await getOutlookConnection(userId);
   if (!conn) return null;
 

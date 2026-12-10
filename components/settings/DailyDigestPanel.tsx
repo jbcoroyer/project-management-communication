@@ -100,7 +100,10 @@ export default function DailyDigestPanel() {
 
   if (userLoading || loading) {
     return (
-      <section className="ui-surface flex items-center gap-2 rounded-2xl p-5 text-sm text-[color:var(--foreground)]/55">
+      <section
+        id="daily-digest"
+        className="ui-surface flex items-center gap-2 rounded-2xl p-5 text-sm text-[color:var(--foreground)]/55"
+      >
         <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
         Chargement du digest…
       </section>
@@ -110,7 +113,7 @@ export default function DailyDigestPanel() {
   if (!user) return null;
 
   return (
-    <section className="ui-surface space-y-4 rounded-2xl p-5">
+    <section id="daily-digest" className="ui-surface space-y-4 rounded-2xl p-5">
       <header className="flex items-start gap-3">
         <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-soft)] ring-1 ring-[var(--line)]">
           <Mail className="h-4 w-4 text-[var(--accent)]" aria-hidden />

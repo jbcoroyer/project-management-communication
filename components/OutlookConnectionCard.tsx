@@ -150,7 +150,8 @@ export default function OutlookConnectionCard() {
             <p className="text-sm font-semibold text-[var(--foreground)]">Outlook connecté</p>
             <p className="text-xs text-[color:var(--foreground)]/60">
               {status.email ?? "Compte Microsoft 365"} · catégorie{" "}
-              <strong>IDENA Planification</strong> (orange) dans Outlook.
+              <strong>IDENA Planification</strong> (orange) · sert aussi au digest e-mail
+              (Mail.Send) si Resend n&apos;est pas configuré.
             </p>
           </div>
         </div>
