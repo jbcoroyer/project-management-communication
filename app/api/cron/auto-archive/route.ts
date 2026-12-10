@@ -1,25 +1,16 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { isCronAuthorized } from "../../../../lib/server/cronAuth";
 import { runAutoArchiveTasks } from "../../../../lib/server/autoArchiveTasks";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-function isAuthorized(request: Request): boolean {
-  const cronSecret = process.env.CRON_SECRET?.trim();
-  const auth = request.headers.get("authorization");
-  const vercelCron = request.headers.get("x-vercel-cron");
-
-  if (cronSecret && auth === `Bearer ${cronSecret}`) return true;
-  if (vercelCron) return true;
-  return process.env.NODE_ENV === "development" && !cronSecret;
-}
-
 /**
  * Cron : archive Terminé > 24 h, Terminé sans completed_at, tâches salons/events passés.
  */
 export async function GET(request: Request) {
-  if (!isAuthorized(request)) {
+  if (!isCronAuthorized(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

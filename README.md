@@ -202,6 +202,11 @@ MS_OUTLOOK_CATEGORY_COLOR=preset1
 # Optionnel — alertes stock Slack
 SLACK_WEBHOOK_URL=
 
+# Optionnel — digest matinal (cron Vercel /api/cron/daily-digest)
+CRON_SECRET=
+RESEND_API_KEY=
+RESEND_FROM_EMAIL=Tuesday <noreply@votre-domaine.fr>
+
 # Optionnel — scripts de migration SQL locaux
 SUPABASE_DB_PASSWORD=
 ```
@@ -239,6 +244,19 @@ Ouvrez [http://localhost:3000](http://localhost:3000).
 3. Déployer — Next.js est détecté automatiquement
 
 `NEXT_PUBLIC_APP_URL` est dérivé de `VERCEL_URL` au build si non défini.
+
+#### Digest matinal (e-mail ~08:00 Europe/Paris)
+
+Cron Vercel `0 7 * * *` → `/api/cron/daily-digest` (1×/jour, contrainte Hobby ; ≈ 08:00 Paris en hiver / 09:00 en été). Mail test : **Réglages → Compte → Envoyer un mail test** (`POST /api/account/daily-digest-test`). Variables Vercel (Production) :
+
+| Variable | Rôle |
+|---|---|
+| `CRON_SECRET` | Auth Bearer des crons (déjà utile pour automations / auto-archive) |
+| `RESEND_API_KEY` | Clé API [Resend](https://resend.com) |
+| `RESEND_FROM_EMAIL` | Expéditeur vérifié, ex. `Tuesday <noreply@votre-domaine.fr>` |
+| `SUPABASE_SERVICE_ROLE_KEY` | Lecture tâches + profils + e-mails auth |
+
+Migration SQL : `supabase/migrations/20261210140000_daily_digest_pref.sql` (`profiles.daily_digest_enabled`, défaut `true`). Opt-out : **Réglages → Compte → Digest matinal**.
 
 #### Outlook 365 sur Vercel
 
